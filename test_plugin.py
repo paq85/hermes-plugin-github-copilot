@@ -303,6 +303,39 @@ class Registration(Isolated):
         os.environ["COPILOT_BRIDGE_API_KEY"] = "custom"
         self.assertEqual(p.seed_pool_credentials(suppressed_sources=frozenset(), explicitly_configured=False)[0]["access_token"], "custom")
 
+    def test_cost_is_priced_from_the_aiu_the_bridge_reports(self):
+        from decimal import Decimal
+        registered = []
+        providers = types.ModuleType("providers")
+        providers.register_provider = registered.append
+        base = types.ModuleType("providers.base")
+
+        class ProviderProfile:
+            def __init__(self, **kw):
+                self.__dict__.update(kw)
+
+        base.ProviderProfile = ProviderProfile
+        agent = types.ModuleType("agent")
+        pricing = types.ModuleType("agent.usage_pricing")
+        pricing.CostResult = lambda **kw: types.SimpleNamespace(**kw)
+        pricing.format_cost_label = lambda amount: f"~${amount}"
+        sys.modules.update({"providers": providers, "providers.base": base, "agent": agent, "agent.usage_pricing": pricing})
+        os.environ["COPILOT_BRIDGE_BASE_URL"] = "http://127.0.0.1:1/v1"
+        try:
+            load("copilot_bridge_cost", "__init__.py")
+            (p,) = registered
+            usage = lambda raw: types.SimpleNamespace(raw_usage=raw)
+            cost = p.get_usage_cost("fusion", usage({"ai_units": 0.1633}))
+            self.assertEqual(cost.amount_usd, Decimal("0.001633"), "1 AIU = $0.01")
+            self.assertEqual(cost.status, "actual", "AIU usage is priced at the user's stated billed rate")
+            self.assertIsNone(p.get_usage_cost("fusion", usage({})), "an older bridge reports no AI units")
+            self.assertIsNone(p.get_usage_cost("fusion", usage(None)))
+            self.assertIsNone(p.get_usage_cost("fusion", usage({"ai_units": "x"})))
+            self.assertEqual(p.get_usage_cost("fusion", usage({"ai_units": 0})).amount_usd, 0)
+        finally:
+            for m in ("providers", "providers.base", "agent", "agent.usage_pricing"):
+                sys.modules.pop(m, None)
+
     def test_install_asks_nothing(self):
         # `hermes plugins install` asks to npm-install a package.json at the plugin root.
         self.assertFalse((ROOT / "package.json").exists())

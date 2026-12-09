@@ -43,12 +43,12 @@ model:
 
 ## How it works
 
-- **Download and install.** This plugin version pins bridge release **v1.2.0**
+- **Download and install.** This plugin version pins bridge release **v1.3.0**
   (`BRIDGE_VERSION` in `bridge_process.py`). As soon as Hermes loads the plugin (right after
   `plugins install --enable`, the running gateway reloads it), the plugin downloads that release
   from GitHub, runs `npm ci` and keeps it in a per-user directory:
-  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.2.0` on Windows,
-  `~/.cache/hermes-plugin-github-copilot/bridge/v1.2.0` elsewhere. It is shared by every Hermes
+  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.3.0` on Windows,
+  `~/.cache/hermes-plugin-github-copilot/bridge/v1.3.0` elsewhere. It is shared by every Hermes
   profile and process; when a plugin update pins a newer bridge, the old version is removed once
   nothing runs from it. If that first install hasn't finished (or failed), the first message does it.
 - **Start on demand.** When you use the provider, the plugin starts the bridge on `127.0.0.1:8788`
@@ -111,6 +111,13 @@ Why Hermes can't track Fusion dynamically:
   (`fusion-1m`, `fusion-200k`, `<model>-1m`, `<model>-100k`) still work but are not listed.
 - **Fusion tiers** - still route per request, so for long chats turn on Large context or pick
   a specific model.
+
+## Cost
+
+The bridge reports the AI units (AIU) Copilot billed for each request, and the plugin hands
+Hermes the billed price: 1 AIU = US$0.01. Hermes stores it per turn as an **actual** cost,
+even though Copilot is a subscription. A response without AI units (an older bridge) is left
+unpriced.
 
 ## Troubleshooting
 

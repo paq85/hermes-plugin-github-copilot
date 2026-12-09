@@ -7,6 +7,7 @@ the bridge starts on first use and exits by itself when idle.
 """
 
 import importlib.util
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from providers import register_provider
@@ -22,6 +23,27 @@ POOL_SOURCE = "manual:copilot-bridge-plugin"
 POOL_SOURCES = (POOL_SOURCE, "copilot-bridge-plugin")  # 1.0.1 seeded the second one
 FALLBACK_MODELS = ("auto", "fusion", "fusion-high", "claude-sonnet-5.5", "claude-opus-5.5", "claude-haiku-5.5", "gpt-6.1-sol", "gpt-6-luna")
 
+USD_PER_AIU = Decimal("0.01")
+
+
+def _aiu_cost(usage):
+    """Return the billed AIU cost for one response, or None when unavailable."""
+    raw = getattr(usage, "raw_usage", None)
+    units = raw.get("ai_units") if isinstance(raw, dict) else None
+    if units is None:
+        return None
+    try:
+        amount = Decimal(str(units)) * USD_PER_AIU
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    if not amount.is_finite() or amount < 0:
+        return None
+    from agent.usage_pricing import CostResult, format_cost_label
+    return CostResult(
+        amount_usd=amount, status="actual", source="provider_cost_api", label=format_cost_label(amount),
+        pricing_version="copilot-aiu", notes=(f"{units} AIU billed by Copilot (1 AIU = $0.01)",),
+    )
+
 
 class CopilotBridgeProfile(ProviderProfile):
     """Starts the bridge lazily: only when the provider is actually used or listed."""
@@ -36,6 +58,10 @@ class CopilotBridgeProfile(ProviderProfile):
         except Exception:
             return None
         return _bp.list_models(timeout) or None
+
+    def get_usage_cost(self, model, usage):
+        """Price a request from the AI units the bridge reports (1 AIU = US$0.01)."""
+        return _aiu_cost(usage)
 
     def resolve_api_key_secret(self):
         # The local bridge needs no real credential (Copilot auth is the Copilot CLI's login), so the
