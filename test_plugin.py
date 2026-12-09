@@ -67,8 +67,8 @@ class Bridge(Isolated):
             models = bp.list_models()
             self.assertIn("auto", models)
             self.assertIn("fusion", models)
-            self.assertIn("fusion-1m", models)
-            self.assertIn("fusion-200k", models)
+            self.assertIn("fusion-900k", models, "Hermes shows `-900k` as a Large context switch")
+            self.assertNotIn("fusion-1m", models)
             self.assert_loopback_only(18781)
             self.assertFalse((ROOT / "node_modules").exists(), "nothing is installed into the plugin directory")
         finally:

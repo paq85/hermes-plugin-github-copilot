@@ -43,12 +43,12 @@ model:
 
 ## How it works
 
-- **Download and install.** This plugin version pins bridge release **v1.1.0**
+- **Download and install.** This plugin version pins bridge release **v1.2.0**
   (`BRIDGE_VERSION` in `bridge_process.py`). As soon as Hermes loads the plugin (right after
   `plugins install --enable`, the running gateway reloads it), the plugin downloads that release
   from GitHub, runs `npm ci` and keeps it in a per-user directory:
-  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.1.0` on Windows,
-  `~/.cache/hermes-plugin-github-copilot/bridge/v1.1.0` elsewhere. It is shared by every Hermes
+  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.2.0` on Windows,
+  `~/.cache/hermes-plugin-github-copilot/bridge/v1.2.0` elsewhere. It is shared by every Hermes
   profile and process; when a plugin update pins a newer bridge, the old version is removed once
   nothing runs from it. If that first install hasn't finished (or failed), the first message does it.
 - **Start on demand.** When you use the provider, the plugin starts the bridge on `127.0.0.1:8788`
@@ -103,13 +103,14 @@ Why Hermes can't track Fusion dynamically:
 - **`auto`** - a safe general default: one conservative 200k window for the whole chat.
 - **A specific model** (`claude-sonnet-5.5`, `gpt-6.1-sol`, ...) - best predictability: the
   catalog window matches the model that answers.
-- **Context size.** Hermes has no context-size control, so models with a size choice are also
-  listed per size, e.g. `claude-haiku-5.5-100k` and `claude-haiku-5.5-1m`.
-- **Fusion with a context size.** Fusion Standard is listed per size as `fusion-200k` and
-  `fusion-1m` (the 1M one advertises 900k and took a 542k-token prompt in a probe). Fusion High
-  has no 1M variant: Copilot rejects prompts over 200k there. Plain `fusion` / `fusion-high`
-  keep the conservative 200k window.
-- **Fusion tiers** - still route per request, so for long chats prefer `fusion-1m` or a specific model.
+- **Context size: the "Large context" switch.** Hermes' model picker shows a Large context
+  switch on any model whose provider also lists `<model>-900k`. Models with a size choice
+  (e.g. `claude-haiku-5.5`) and Fusion Standard are listed that way: off is the default
+  (smaller) tier, on is the long tier with its real window (e.g. 872k for Haiku, 900k for
+  Fusion). Fusion High has no long tier: Copilot rejects prompts over 200k there. Older IDs
+  (`fusion-1m`, `fusion-200k`, `<model>-1m`, `<model>-100k`) still work but are not listed.
+- **Fusion tiers** - still route per request, so for long chats turn on Large context or pick
+  a specific model.
 
 ## Troubleshooting
 
