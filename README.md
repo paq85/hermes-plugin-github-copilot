@@ -128,6 +128,7 @@ Agents can do all of this for you: the repo ships a skill, [`skills/copilot-brid
 
 - **Another profile still has the plugin.** Plugins are per profile; run `hermes -p <profile> plugins list` for each one, and remove it everywhere (`plugins.enabled` in that profile's `config.yaml` should no longer list `copilot-bridge`).
 - **The running Hermes process still has the provider registered.** Hermes discovers provider plugins by adding new ones and never un-registers a removed one, so the entry stays until you **restart the gateway** (`hermes gateway restart`; closing the desktop app leaves it running) and reopen the desktop app.
+- **Gateway restarts replace the bridge.** The bridge is detached and shared, so it would outlive a gateway restart. When the plugin loads inside a Hermes gateway (`_HERMES_GATEWAY=1`), it stops the bridge already listening on the port (only one that accepts the plugin's key, and never a bridge you run yourself via `COPILOT_BRIDGE_BASE_URL`); the next use starts the pinned version. This happens once per gateway process.
 - **The bridge process** exits by itself when idle; to stop it immediately, end the `node` process listening on port 8788. The downloaded bridge (`%LOCALAPPDATA%\hermes-plugin-github-copilot\`) and `copilot-bridge.log` can be deleted.
 
 ## Development

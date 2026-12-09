@@ -163,6 +163,48 @@ class Process(Isolated):
         self.assertEqual(bp.runtime_dir(), target)
         self.assertEqual(sorted(p.name for p in base.iterdir()), sorted([target.name, fresh.name]))
 
+    def _fake_bridge(self):
+        import subprocess
+        code = ("import http.server,sys\n"
+                "class H(http.server.BaseHTTPRequestHandler):\n"
+                "    def do_GET(self):\n        self.send_response(200); self.end_headers(); self.wfile.write(b'{}')\n"
+                "    def log_message(self,*a): pass\n"
+                "http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),H).serve_forever()\n")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            free = s.getsockname()[1]
+        os.environ["COPILOT_BRIDGE_PORT"] = str(free)
+        proc = subprocess.Popen([sys.executable, "-c", code, str(free)])
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        bp = load("bp_restart")
+        for _ in range(50):
+            if bp._probe() == "ok":
+                break
+            time.sleep(0.1)
+        self.assertEqual(bp._probe(), "ok")
+        return bp, proc
+
+    def test_gateway_start_replaces_a_running_bridge_once(self):
+        bp, proc = self._fake_bridge()
+        os.environ["_HERMES_GATEWAY"] = "1"
+        self.assertTrue(bp.restart_with_gateway())
+        proc.wait(10)
+        self.assertEqual(bp._probe(), "down")
+        self.assertFalse(bp.restart_with_gateway(), "only once per gateway process")
+
+    def test_non_gateway_process_leaves_the_bridge_alone(self):
+        bp, proc = self._fake_bridge()
+        os.environ.pop("_HERMES_GATEWAY", None)
+        self.assertFalse(bp.restart_with_gateway())
+        self.assertIsNone(proc.poll())
+
+    def test_unmanaged_bridge_is_never_stopped(self):
+        bp, proc = self._fake_bridge()
+        os.environ["_HERMES_GATEWAY"] = "1"
+        os.environ["COPILOT_BRIDGE_BASE_URL"] = bp.base_url()
+        self.assertFalse(bp.restart_with_gateway())
+        self.assertIsNone(proc.poll())
+
     def test_pinned_release_url(self):
         bp = load("bp_url")
         self.assertEqual(bp.bridge_url(),

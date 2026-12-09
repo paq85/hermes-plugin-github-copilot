@@ -362,3 +362,65 @@ def stop() -> None:
             p.wait(5)
         except subprocess.TimeoutExpired:
             p.kill()
+
+
+def _listener_pid(port_: int) -> int | None:
+    """PID of the process listening on 127.0.0.1:port_, or None when unknown."""
+    try:
+        if sys.platform == "win32":
+            out = subprocess.run(["netstat", "-ano", "-p", "tcp"], capture_output=True, text=True, timeout=15,
+                                 **_hidden()).stdout
+            for line in out.splitlines():
+                cols = line.split()
+                if len(cols) >= 5 and cols[3].upper() == "LISTENING" and cols[1].rsplit(":", 1)[-1] == str(port_):
+                    return int(cols[4])
+            return None
+        out = subprocess.run(["lsof", "-t", f"-iTCP:{port_}", "-sTCP:LISTEN"], capture_output=True, text=True,
+                             timeout=15).stdout.split()
+        return int(out[0]) if out else None
+    except Exception:
+        return None
+
+
+def stop_running_bridge(wait: float = 10.0) -> bool:
+    """Stop whatever bridge answers on our port, whoever started it. True when one was stopped.
+
+    Only a server that accepts this plugin's key is touched (a foreign server is left alone).
+    """
+    if not _managed() or _probe() != "ok":
+        return False
+    pid = _listener_pid(port())
+    if pid is None or pid == os.getpid():
+        return False
+    _log(f"stopping bridge pid {pid} on port {port()}")
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=15, **_hidden())
+        else:
+            os.kill(pid, 15)
+    except Exception:
+        _log("could not stop the bridge:\n" + traceback.format_exc())
+        return False
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline and _probe() != "down":
+        time.sleep(0.2)
+    return True
+
+
+def restart_with_gateway() -> bool:
+    """When this process is a Hermes gateway, replace the running bridge once per gateway process.
+
+    The bridge is detached and shared, so it outlives a gateway restart and a stale one (older
+    plugin version, old model list) would otherwise keep serving. Restarting the gateway loads this
+    plugin again; stopping the bridge here makes the next use start the pinned version afresh.
+    Other Hermes processes using the bridge simply see it restart. Returns True when one was stopped.
+    """
+    if os.environ.get("_HERMES_GATEWAY") != "1" or not _managed():
+        return False
+    if os.environ.get("COPILOT_BRIDGE_GATEWAY_PID") == str(os.getpid()):
+        return False  # this gateway process already did it (plugin reloaded within the process)
+    os.environ["COPILOT_BRIDGE_GATEWAY_PID"] = str(os.getpid())
+    stopped = stop_running_bridge()
+    if stopped:
+        _log("gateway (re)start: replaced the running bridge")
+    return stopped

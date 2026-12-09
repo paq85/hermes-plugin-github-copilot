@@ -78,5 +78,8 @@ register_provider(
     )
 )
 
+# A (re)started gateway replaces a stale, detached bridge left over from before the restart.
+_bp.restart_with_gateway()
+
 # Get the bridge ready right away (download + npm ci), so the first message doesn't wait for it.
 _bp.prepare_in_background()
