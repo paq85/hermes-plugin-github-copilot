@@ -43,12 +43,12 @@ model:
 
 ## How it works
 
-- **Download and install.** This plugin version pins bridge release **v1.0.1**
+- **Download and install.** This plugin version pins bridge release **v1.1.0**
   (`BRIDGE_VERSION` in `bridge_process.py`). As soon as Hermes loads the plugin (right after
   `plugins install --enable`, the running gateway reloads it), the plugin downloads that release
   from GitHub, runs `npm ci` and keeps it in a per-user directory:
-  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.0.1` on Windows,
-  `~/.cache/hermes-plugin-github-copilot/bridge/v1.0.1` elsewhere. It is shared by every Hermes
+  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.1.0` on Windows,
+  `~/.cache/hermes-plugin-github-copilot/bridge/v1.1.0` elsewhere. It is shared by every Hermes
   profile and process; when a plugin update pins a newer bridge, the old version is removed once
   nothing runs from it. If that first install hasn't finished (or failed), the first message does it.
 - **Start on demand.** When you use the provider, the plugin starts the bridge on `127.0.0.1:8788`
@@ -105,7 +105,11 @@ Why Hermes can't track Fusion dynamically:
   catalog window matches the model that answers.
 - **Context size.** Hermes has no context-size control, so models with a size choice are also
   listed per size, e.g. `claude-haiku-5.5-100k` and `claude-haiku-5.5-1m`.
-- **Fusion tiers** - fine for short chats; avoid them for long ones.
+- **Fusion with a context size.** Fusion Standard is listed per size as `fusion-200k` and
+  `fusion-1m` (the 1M one advertises 900k and took a 542k-token prompt in a probe). Fusion High
+  has no 1M variant: Copilot rejects prompts over 200k there. Plain `fusion` / `fusion-high`
+  keep the conservative 200k window.
+- **Fusion tiers** - still route per request, so for long chats prefer `fusion-1m` or a specific model.
 
 ## Troubleshooting
 

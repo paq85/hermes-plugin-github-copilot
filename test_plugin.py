@@ -67,6 +67,8 @@ class Bridge(Isolated):
             models = bp.list_models()
             self.assertIn("auto", models)
             self.assertIn("fusion", models)
+            self.assertIn("fusion-1m", models)
+            self.assertIn("fusion-200k", models)
             self.assert_loopback_only(18781)
             self.assertFalse((ROOT / "node_modules").exists(), "nothing is installed into the plugin directory")
         finally:
