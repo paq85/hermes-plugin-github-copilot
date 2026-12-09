@@ -336,6 +336,39 @@ class Registration(Isolated):
             for m in ("providers", "providers.base", "agent", "agent.usage_pricing"):
                 sys.modules.pop(m, None)
 
+    def test_picker_prices_come_from_the_bridge(self):
+        providers = types.ModuleType("providers")
+        providers.register_provider = lambda p: None
+        base = types.ModuleType("providers.base")
+        base.ProviderProfile = type("ProviderProfile", (), {"__init__": lambda self, **kw: self.__dict__.update(kw)})
+        hermes_cli = types.ModuleType("hermes_cli")
+        mp = types.ModuleType("hermes_cli.models_pricing")
+        cache, keys = {}, {}
+        mp._PRICING_FETCHERS = {}
+        mp._cached_catalog = cache.get
+        mp._cache_catalog = lambda k, v, ttl_seconds=None: cache.setdefault(k, v)
+        mp._remember_provider_cache_key = lambda prov, k: keys.update({prov: k})
+        hermes_cli.models_pricing = mp
+        mods = {"providers": providers, "providers.base": base, "hermes_cli": hermes_cli, "hermes_cli.models_pricing": mp}
+        sys.modules.update(mods)
+        os.environ["COPILOT_BRIDGE_BASE_URL"] = "http://127.0.0.1:1/v1"
+        try:
+            plugin = load("copilot_bridge_prices", "__init__.py")
+            fetch = mp._PRICING_FETCHERS["copilot-bridge"]
+            calls = []
+            plugin._bp.ensure_running = lambda: calls.append("run")
+            plugin._bp.list_pricing = lambda: {"claude-haiku-5.5": {"prompt": "1e-7", "completion": "5e-7"}}
+            self.assertEqual(fetch()["claude-haiku-5.5"]["prompt"], "1e-7")
+            self.assertEqual(keys["copilot-bridge"], "copilot-bridge:http://127.0.0.1:1/v1", "cached-only picker reads find it")
+            self.assertEqual(fetch(), cache[keys["copilot-bridge"]])
+            self.assertEqual(calls, ["run"], "second call is served from the cache")
+            cache.clear()
+            plugin._bp.list_pricing = lambda: None
+            self.assertEqual(fetch(), {}, "an unreachable bridge means no prices, not an error")
+        finally:
+            for m in mods:
+                sys.modules.pop(m, None)
+
     def test_install_asks_nothing(self):
         # `hermes plugins install` asks to npm-install a package.json at the plugin root.
         self.assertFalse((ROOT / "package.json").exists())

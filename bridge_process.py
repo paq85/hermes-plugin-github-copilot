@@ -27,7 +27,7 @@ import urllib.request
 from pathlib import Path
 
 BRIDGE_REPO = "paq85/github-copilot-openai-bridge"
-BRIDGE_VERSION = "1.3.0"  # a release tag (v1.3.0) of BRIDGE_REPO; bump together with plugin.yaml
+BRIDGE_VERSION = "1.4.0"  # a release tag (v1.4.0) of BRIDGE_REPO; bump together with plugin.yaml
 BRIDGE_FILES = ("server.mjs", "package.json", "package-lock.json")
 DEFAULT_PORT = 8788  # not the bridge's own 8787, so a bridge started by hand is never mistaken for ours
 
@@ -80,6 +80,15 @@ def list_models(timeout: float = 15.0) -> list[str] | None:
     try:
         with _request("/models", timeout) as r:
             return [m["id"] for m in json.load(r).get("data", [])]
+    except Exception:
+        return None
+
+
+def list_pricing(timeout: float = 15.0) -> dict[str, dict[str, str]] | None:
+    """{model id: {prompt, completion, ...}} (USD per token strings) for models the bridge prices."""
+    try:
+        with _request("/models", timeout) as r:
+            return {m["id"]: m["pricing"] for m in json.load(r).get("data", []) if isinstance(m.get("pricing"), dict)}
     except Exception:
         return None
 

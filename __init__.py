@@ -45,6 +45,34 @@ def _aiu_cost(usage):
     )
 
 
+def _fetch_pricing(*, force_refresh=False):
+    """Per-model prices for Hermes' model picker ({id: {prompt, completion, ...}}, USD per token)."""
+    from hermes_cli import models_pricing as mp
+    key = "copilot-bridge:" + _bp.base_url()
+    if not force_refresh:
+        cached = mp._cached_catalog(key)
+        if cached is not None:
+            return cached
+    try:
+        _bp.ensure_running()
+    except Exception:
+        return {}
+    prices = _bp.list_pricing()
+    if prices is None:
+        return {}
+    mp._remember_provider_cache_key("copilot-bridge", key)
+    return mp._cache_catalog(key, prices, ttl_seconds=3600)
+
+
+def _register_pricing():
+    """Hermes has no plugin hook for picker prices yet: add this provider to its price table."""
+    try:
+        from hermes_cli import models_pricing as mp
+        mp._PRICING_FETCHERS["copilot-bridge"] = _fetch_pricing
+    except Exception:
+        pass  # a Hermes without that table simply shows no prices
+
+
 class CopilotBridgeProfile(ProviderProfile):
     """Starts the bridge lazily: only when the provider is actually used or listed."""
 
@@ -103,6 +131,8 @@ register_provider(
         supports_vision=True,
     )
 )
+
+_register_pricing()
 
 # A (re)started gateway replaces a stale, detached bridge left over from before the restart.
 _bp.restart_with_gateway()

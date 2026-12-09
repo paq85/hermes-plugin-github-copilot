@@ -43,12 +43,12 @@ model:
 
 ## How it works
 
-- **Download and install.** This plugin version pins bridge release **v1.3.0**
+- **Download and install.** This plugin version pins bridge release **v1.4.0**
   (`BRIDGE_VERSION` in `bridge_process.py`). As soon as Hermes loads the plugin (right after
   `plugins install --enable`, the running gateway reloads it), the plugin downloads that release
   from GitHub, runs `npm ci` and keeps it in a per-user directory:
-  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.3.0` on Windows,
-  `~/.cache/hermes-plugin-github-copilot/bridge/v1.3.0` elsewhere. It is shared by every Hermes
+  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.4.0` on Windows,
+  `~/.cache/hermes-plugin-github-copilot/bridge/v1.4.0` elsewhere. It is shared by every Hermes
   profile and process; when a plugin update pins a newer bridge, the old version is removed once
   nothing runs from it. If that first install hasn't finished (or failed), the first message does it.
 - **Start on demand.** When you use the provider, the plugin starts the bridge on `127.0.0.1:8788`
@@ -118,6 +118,15 @@ The bridge reports the AI units (AIU) Copilot billed for each request, and the p
 Hermes the billed price: 1 AIU = US$0.01. Hermes stores it per turn as an **actual** cost,
 even though Copilot is a subscription. A response without AI units (an older bridge) is left
 unpriced.
+
+## Model prices
+
+The bridge lists Copilot's per-model token prices (AIU per million tokens, 1 AIU = US$0.01) and
+the plugin passes them to Hermes' model picker, so the desktop's **Model pricing** setting shows
+$/Mtok for each model. `-900k` entries show the long tier's prices; `auto` and Fusion route per
+request and have no price. Hermes has no plugin hook for picker prices, so the plugin adds
+itself to Hermes' price table (`hermes_cli.models_pricing`); a Hermes without that table shows
+no prices. The picker fills prices in the background: open it twice, or press Refresh models.
 
 ## Troubleshooting
 
