@@ -288,6 +288,15 @@ class Registration(Isolated):
         self.assertFalse(getattr(p, "aliases", ()), "no legacy copilot-proxy alias")
         self.assertTrue(p.base_url.endswith("/v1"))
         self.assertIn("auto", p.fallback_models)
+        # Fallback list (served when Hermes' cached live catalog is invalid) must keep the Large
+        # context switch: every long-context sibling needs its base model listed too.
+        fb = list(p.fallback_models)
+        longs = [m for m in fb if m.endswith("-900k")]
+        self.assertIn("fusion-900k", longs)
+        self.assertTrue(longs)
+        for m in longs:
+            self.assertIn(m[:-len("-900k")], fb, f"{m} has no base model, so Hermes shows no toggle")
+        self.assertEqual(len(fb), len(set(fb)), "no duplicate fallback ids")
         key, _source = p.resolve_api_key_secret()
         self.assertEqual(key, "copilot-bridge", "the plugin supplies its own key: nothing to configure after install")
         # Hermes' model pickers list only providers with a pool credential: seed the plugin's key.

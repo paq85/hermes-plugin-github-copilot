@@ -21,7 +21,13 @@ _spec.loader.exec_module(_bp)
 # `manual:` makes Hermes treat the entry as explicit configuration (see seed_pool_credentials).
 POOL_SOURCE = "manual:copilot-bridge-plugin"
 POOL_SOURCES = (POOL_SOURCE, "copilot-bridge-plugin")  # 1.0.1 seeded the second one
-FALLBACK_MODELS = ("auto", "fusion", "fusion-high", "claude-sonnet-5.5", "claude-opus-5.5", "claude-haiku-5.5", "gpt-6.1-sol", "gpt-6-luna")
+_FALLBACK_BASE = ("auto", "fusion", "fusion-high", "claude-sonnet-5.5", "claude-opus-5.5", "claude-haiku-5.5", "gpt-6.1-sol", "gpt-6-luna")
+# Models with a long-context tier. Hermes shows its "Large context" switch only when the provider
+# also lists `<model>-900k`, and it serves this list whenever its cached live catalog is
+# invalidated (e.g. credential files changed) until the next refresh: without the siblings the
+# switch would vanish.
+_FALLBACK_LONG = ("fusion", "claude-sonnet-5.5", "claude-opus-5.5", "claude-haiku-5.5", "gpt-6-luna")
+FALLBACK_MODELS = _FALLBACK_BASE + tuple(f"{m}-900k" for m in _FALLBACK_LONG)
 
 USD_PER_AIU = Decimal("0.01")
 
