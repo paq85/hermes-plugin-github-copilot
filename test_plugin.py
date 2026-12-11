@@ -15,6 +15,7 @@ import threading
 import time
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -237,6 +238,13 @@ class SpawnEnvironment(unittest.TestCase):
         ]
         cleaned = bp._clean_path(os.pathsep.join(parts)).split(os.pathsep)
         self.assertEqual(cleaned, [r"C:\Program Files\nodejs", r"C:\Users\me\bin"])
+
+    def test_child_env_drops_copilot_cli_path(self):
+        bp = load("bp_child_env")
+        with mock.patch.dict(os.environ, {"COPILOT_CLI_PATH": "C:/elsewhere/copilot.exe"}):
+            env = bp._child_env(PORT="1")
+        self.assertNotIn("COPILOT_CLI_PATH", env)
+        self.assertEqual(env["PORT"], "1")
 
     def test_clean_path_keeps_unrelated_dirs(self):
         bp = load("bp_clean")

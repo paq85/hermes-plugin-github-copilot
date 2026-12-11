@@ -27,7 +27,7 @@ import urllib.request
 from pathlib import Path
 
 BRIDGE_REPO = "paq85/github-copilot-openai-bridge"
-BRIDGE_VERSION = "1.4.1"  # a release tag (v1.4.1) of BRIDGE_REPO; bump together with plugin.yaml
+BRIDGE_VERSION = "1.5.0"  # a release tag (v1.5.0) of BRIDGE_REPO; bump together with plugin.yaml
 BRIDGE_FILES = ("server.mjs", "package.json", "package-lock.json")
 DEFAULT_PORT = 8788  # not the bridge's own 8787, so a bridge started by hand is never mistaken for ours
 
@@ -138,6 +138,9 @@ def _which(name: str) -> str | None:
 def _child_env(**extra: str) -> dict:
     env = {**os.environ, **extra}
     env["PATH"] = _clean_path(env.get("PATH", ""))
+    # Set inside a Copilot CLI shell (e.g. Hermes started by a Copilot agent). It points the bridge's
+    # SDK at that CLI instead of its bundled runtime, and their protocol versions can differ.
+    env.pop("COPILOT_CLI_PATH", None)
     return env
 
 
