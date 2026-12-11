@@ -43,22 +43,26 @@ model:
 
 ## How it works
 
-- **Download and install.** This plugin version pins bridge release **v1.5.0**
+- **Download and install.** This plugin version pins bridge release **v1.6.0**
   (`BRIDGE_VERSION` in `bridge_process.py`). As soon as Hermes loads the plugin (right after
   `plugins install --enable`, the running gateway reloads it), the plugin downloads that release
   from GitHub, runs `npm ci` and keeps it in a per-user directory:
-  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.5.0` on Windows,
-  `~/.cache/hermes-plugin-github-copilot/bridge/v1.5.0` elsewhere. It is shared by every Hermes
+  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.6.0` on Windows,
+  `~/.cache/hermes-plugin-github-copilot/bridge/v1.6.0` elsewhere. It is shared by every Hermes
   profile and process; when a plugin update pins a newer bridge, the old version is removed once
   nothing runs from it. If that first install hasn't finished (or failed), the first message does it.
 - **Start on demand.** When you use the provider, the plugin starts the bridge on `127.0.0.1:8788`
   and points Hermes at it. One bridge serves every Hermes process on that port and exits by
   itself after `COPILOT_BRIDGE_IDLE_MINUTES` without requests. The bridge requires the plugin's
   key, so a different server on the port is reported instead of used.
-- **Hermes owns context compaction.** Bridge v1.5.0 turns off Copilot's own session compaction, so
+- **Hermes owns context compaction.** Bridge v1.5.0 and later turn off Copilot's own session compaction, so
   Hermes alone decides when and how to compact (its `compression` settings). If a prompt no
   longer fits (for example Fusion routed a turn to a model with a smaller window), the bridge
   answers with a context-length error and Hermes compacts and retries.
+- **One Copilot session per Hermes conversation.** Every request carries the Hermes session id
+  (`session_key`), so the bridge continues that conversation's own Copilot session and explains
+  when it can't. A gateway restart keeps a bridge that already runs the pinned version, so live
+  sessions and the prompt cache survive it (an older bridge is still replaced).
 - **Local only, no windows.** The bridge listens on `127.0.0.1` only. On Windows, `npm ci` and
   the bridge start without a console window, so nothing pops up, even when Hermes has no console.
 - **Packaged Hermes on Windows.** The Hermes desktop app puts its own bundled tools (node, npm,

@@ -164,11 +164,12 @@ class Process(Isolated):
         self.assertEqual(bp.runtime_dir(), target)
         self.assertEqual(sorted(p.name for p in base.iterdir()), sorted([target.name, fresh.name]))
 
-    def _fake_bridge(self):
+    def _fake_bridge(self, version=None):
         import subprocess
+        body = b"{}" if version is None else b'{"bridge_version": "%s"}' % version.encode()
         code = ("import http.server,sys\n"
                 "class H(http.server.BaseHTTPRequestHandler):\n"
-                "    def do_GET(self):\n        self.send_response(200); self.end_headers(); self.wfile.write(b'{}')\n"
+                f"    def do_GET(self):\n        self.send_response(200); self.end_headers(); self.wfile.write({body!r})\n"
                 "    def log_message(self,*a): pass\n"
                 "http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),H).serve_forever()\n")
         with socket.socket() as s:
@@ -192,6 +193,29 @@ class Process(Isolated):
         proc.wait(10)
         self.assertEqual(bp._probe(), "down")
         self.assertFalse(bp.restart_with_gateway(), "only once per gateway process")
+
+    def test_gateway_start_replaces_a_bridge_of_another_version(self):
+        bp, proc = self._fake_bridge(version="0.0.1")
+        self.assertEqual(bp.running_version(), "0.0.1")
+        os.environ["_HERMES_GATEWAY"] = "1"
+        self.assertTrue(bp.restart_with_gateway())
+        proc.wait(10)
+        self.assertEqual(bp._probe(), "down")
+
+    def test_gateway_start_keeps_a_bridge_that_already_runs_the_pinned_version(self):
+        bp, proc = self._fake_bridge(version=load("bp_pin").BRIDGE_VERSION)
+        os.environ["_HERMES_GATEWAY"] = "1"
+        os.environ.pop("COPILOT_BRIDGE_SOURCE", None)
+        self.assertFalse(bp.restart_with_gateway(), "live sessions must survive a gateway restart")
+        self.assertIsNone(proc.poll())
+        self.assertEqual(bp._probe(), "ok")
+
+    def test_gateway_start_with_a_local_checkout_always_replaces_the_bridge(self):
+        bp, proc = self._fake_bridge(version=load("bp_pin2").BRIDGE_VERSION)
+        os.environ["_HERMES_GATEWAY"] = "1"
+        os.environ["COPILOT_BRIDGE_SOURCE"] = str(Path(__file__).parent)
+        self.assertTrue(bp.restart_with_gateway())
+        proc.wait(10)
 
     def test_non_gateway_process_leaves_the_bridge_alone(self):
         bp, proc = self._fake_bridge()
@@ -294,6 +318,8 @@ class Registration(Isolated):
         (p,) = registered
         self.assertEqual(p.name, "copilot-bridge")
         self.assertFalse(getattr(p, "aliases", ()), "no legacy copilot-proxy alias")
+        self.assertEqual(p.build_extra_body(session_id="abc", model="x"), {"session_key": "hermes:abc"})
+        self.assertEqual(p.build_extra_body(), {})
         self.assertTrue(p.base_url.endswith("/v1"))
         self.assertIn("auto", p.fallback_models)
         # Fallback list (served when Hermes' cached live catalog is invalid) must keep the Large

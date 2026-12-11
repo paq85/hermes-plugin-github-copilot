@@ -27,7 +27,7 @@ import urllib.request
 from pathlib import Path
 
 BRIDGE_REPO = "paq85/github-copilot-openai-bridge"
-BRIDGE_VERSION = "1.5.0"  # a release tag (v1.5.0) of BRIDGE_REPO; bump together with plugin.yaml
+BRIDGE_VERSION = "1.6.0"  # a release tag (v1.6.0) of BRIDGE_REPO; bump together with plugin.yaml
 BRIDGE_FILES = ("server.mjs", "package.json", "package-lock.json")
 DEFAULT_PORT = 8788  # not the bridge's own 8787, so a bridge started by hand is never mistaken for ours
 
@@ -70,6 +70,16 @@ def _probe() -> str:
         return "foreign"  # e.g. 401: a bridge or other server that doesn't take our key
     except Exception:
         return "down"
+
+
+def running_version() -> str | None:
+    """Version the bridge on our port reports; None when none runs or it is older than 1.6.0."""
+    try:
+        with _request("/sessions") as r:
+            version = json.load(r).get("bridge_version")
+    except Exception:
+        return None
+    return version if isinstance(version, str) else None
 
 
 def is_healthy() -> bool:
@@ -425,13 +435,19 @@ def restart_with_gateway() -> bool:
     The bridge is detached and shared, so it outlives a gateway restart and a stale one (older
     plugin version, old model list) would otherwise keep serving. Restarting the gateway loads this
     plugin again; stopping the bridge here makes the next use start the pinned version afresh.
-    Other Hermes processes using the bridge simply see it restart. Returns True when one was stopped.
+    A bridge that already runs the pinned version is kept: stopping it would drop every live
+    Copilot session (and their prompt cache) for nothing. Other Hermes processes using the bridge
+    simply see it restart. Returns True when one was stopped.
     """
     if os.environ.get("_HERMES_GATEWAY") != "1" or not _managed():
         return False
     if os.environ.get("COPILOT_BRIDGE_GATEWAY_PID") == str(os.getpid()):
         return False  # this gateway process already did it (plugin reloaded within the process)
     os.environ["COPILOT_BRIDGE_GATEWAY_PID"] = str(os.getpid())
+    # A local checkout (COPILOT_BRIDGE_SOURCE) changes without a version bump, so it always restarts.
+    if _source_dir() is None and running_version() == BRIDGE_VERSION:
+        _log(f"gateway (re)start: the running bridge is already v{BRIDGE_VERSION}, keeping its sessions")
+        return False
     stopped = stop_running_bridge()
     if stopped:
         _log("gateway (re)start: replaced the running bridge")

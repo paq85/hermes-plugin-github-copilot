@@ -93,6 +93,14 @@ class CopilotBridgeProfile(ProviderProfile):
             return None
         return _bp.list_models(timeout) or None
 
+    def build_extra_body(self, *, session_id=None, **context):
+        """Tell the bridge which Hermes conversation a request belongs to.
+
+        The bridge then continues that conversation's own Copilot session (look-alike conversations
+        never share one) and can say exactly why a session could not be continued.
+        """
+        return {"session_key": f"hermes:{session_id}"} if session_id else {}
+
     def get_usage_cost(self, model, usage):
         """Price a request from the AI units the bridge reports (1 AIU = US$0.01)."""
         return _aiu_cost(usage)
