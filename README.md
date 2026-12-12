@@ -43,12 +43,12 @@ model:
 
 ## How it works
 
-- **Download and install.** This plugin version pins bridge release **v1.6.0**
+- **Download and install.** This plugin version pins bridge release **v1.7.0**
   (`BRIDGE_VERSION` in `bridge_process.py`). As soon as Hermes loads the plugin (right after
   `plugins install --enable`, the running gateway reloads it), the plugin downloads that release
   from GitHub, runs `npm ci` and keeps it in a per-user directory:
-  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.6.0` on Windows,
-  `~/.cache/hermes-plugin-github-copilot/bridge/v1.6.0` elsewhere. It is shared by every Hermes
+  `%LOCALAPPDATA%\hermes-plugin-github-copilot\bridge\v1.7.0` on Windows,
+  `~/.cache/hermes-plugin-github-copilot/bridge/v1.7.0` elsewhere. It is shared by every Hermes
   profile and process; when a plugin update pins a newer bridge, the old version is removed once
   nothing runs from it. If that first install hasn't finished (or failed), the first message does it.
 - **Start on demand.** When you use the provider, the plugin starts the bridge on `127.0.0.1:8788`
@@ -81,6 +81,7 @@ model:
 | `COPILOT_BRIDGE_STOP_ON_EXIT` | unset | Stop the bridge when the Hermes process that started it exits |
 | `COPILOT_BRIDGE_RUNTIME_DIR` | per-user cache | Where downloaded bridge versions are installed |
 | `COPILOT_BRIDGE_SOURCE` | unset | Development: install from a local bridge checkout instead of downloading the pinned release |
+| `COPILOT_BRIDGE_USAGE_FILE` | plugin sets `$HERMES_HOME/logs/copilot-bridge-usage.jsonl` | Usage dashboard JSONL file; can be overridden before the bridge starts |
 
 What the bridge offers (model catalog, context sizes, Fusion, reasoning, vision, session
 continuation, cost reporting) is documented in the
@@ -136,6 +137,16 @@ request and have no price. Hermes has no plugin hook for picker prices, so the p
 itself to Hermes' price table (`hermes_cli.models_pricing`); a Hermes without that table shows
 no prices. The picker fills prices in the background: open it twice, or press Refresh models.
 
+## Usage dashboard
+
+The bridge appends request metadata to
+`$HERMES_HOME/logs/copilot-bridge-usage.jsonl` (override the path with
+`COPILOT_BRIDGE_USAGE_FILE`). It never stores prompts, responses or tool contents. The dashboard
+shows costs, token/cache usage, latency, errors, session continuity and active bridge sessions.
+Open **Copilot** from the Hermes Desktop sidebar or the command palette. If the desktop half is
+not enabled yet, enable **Copilot Bridge** in **Capabilities > Plugins**. Data starts after bridge
+v1.7.0 is running and a request is made.
+
 ## Troubleshooting
 
 - **`Unknown provider 'copilot-bridge'`**: the plugin isn't installed and enabled in the profile you launched. Plugins don't carry across profiles; check with `hermes -p <profile> plugins list`.
@@ -154,7 +165,7 @@ Agents can do all of this for you: the repo ships a skill, [`skills/copilot-brid
 - **Another profile still has the plugin.** Plugins are per profile; run `hermes -p <profile> plugins list` for each one, and remove it everywhere (`plugins.enabled` in that profile's `config.yaml` should no longer list `copilot-bridge`).
 - **The running Hermes process still has the provider registered.** Hermes discovers provider plugins by adding new ones and never un-registers a removed one, so the entry stays until you **restart the gateway** (`hermes gateway restart`; closing the desktop app leaves it running) and reopen the desktop app.
 - **Gateway restarts replace the bridge.** The bridge is detached and shared, so it would outlive a gateway restart. When the plugin loads inside a Hermes gateway (`_HERMES_GATEWAY=1`), it stops the bridge already listening on the port (only one that accepts the plugin's key, and never a bridge you run yourself via `COPILOT_BRIDGE_BASE_URL`); the next use starts the pinned version. This happens once per gateway process.
-- **The bridge process** exits by itself when idle; to stop it immediately, end the `node` process listening on port 8788. The downloaded bridge (`%LOCALAPPDATA%\hermes-plugin-github-copilot\`) and `copilot-bridge.log` can be deleted.
+- **The bridge process** exits by itself when idle; to stop it immediately, end the `node` process listening on port 8788. The downloaded bridge (`%LOCALAPPDATA%\hermes-plugin-github-copilot\`) and the bridge log and usage JSONL can be deleted.
 
 ## Development
 
@@ -171,6 +182,8 @@ local bridge checkout instead. `AGENTS.md` has the versioning and release rules.
 
 - `plugin.yaml`, `__init__.py` — the Hermes plugin (provider `copilot-bridge`)
 - `bridge_process.py` — downloads, installs, starts and stops the bridge (no Hermes imports)
+- `dashboard/` — usage dashboard backend API
+- `desktop/` — Hermes Desktop usage dashboard
 - `test_plugin.py` — tests
 - `skills/copilot-bridge-uninstall/` — agent skill that removes the plugin from every profile
 - `AGENTS.md` — guidance for coding agents

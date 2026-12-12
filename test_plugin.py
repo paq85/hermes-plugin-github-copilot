@@ -270,6 +270,15 @@ class SpawnEnvironment(unittest.TestCase):
         self.assertNotIn("COPILOT_CLI_PATH", env)
         self.assertEqual(env["PORT"], "1")
 
+    def test_child_env_sets_usage_file_and_allows_override(self):
+        bp = load("bp_usage_env")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("COPILOT_BRIDGE_USAGE_FILE", None)
+            env = bp._child_env()
+            self.assertEqual(env["COPILOT_BRIDGE_USAGE_FILE"], str(bp.log_path().with_name("copilot-bridge-usage.jsonl")))
+            os.environ["COPILOT_BRIDGE_USAGE_FILE"] = "custom-usage.jsonl"
+            self.assertEqual(bp._child_env()["COPILOT_BRIDGE_USAGE_FILE"], "custom-usage.jsonl")
+
     def test_clean_path_keeps_unrelated_dirs(self):
         bp = load("bp_clean")
         value = os.pathsep.join([str(Path("/opt/python3")), str(Path("/usr/local/bin"))])
@@ -294,6 +303,97 @@ class SpawnEnvironment(unittest.TestCase):
                 self.assertEqual(Path(bp._which("npm")).parent, packaged, "packaged node is the last resort")
             finally:
                 os.environ["PATH"] = old
+
+
+class UsageDashboard(unittest.TestCase):
+    def setUp(self):
+            import json
+            from datetime import datetime, timedelta, timezone
+
+            self.tmp = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+            self.usage_file = self.tmp / "copilot-bridge-usage.jsonl"
+            self._env = mock.patch.dict(os.environ, {
+                "COPILOT_BRIDGE_USAGE_FILE": str(self.usage_file),
+                "HERMES_HOME": str(self.tmp / "home"),
+            })
+            self._env.start()
+            self.addCleanup(self._env.stop)
+
+            class Router:
+                def get(self, _path):
+                    return lambda function: function
+
+            fastapi = types.ModuleType("fastapi")
+            fastapi.APIRouter = Router
+            old_fastapi = sys.modules.get("fastapi")
+            sys.modules["fastapi"] = fastapi
+            try:
+                self.api = load_from("copilot_bridge_dashboard_api", ROOT / "dashboard" / "plugin_api.py")
+            finally:
+                if old_fastapi is None:
+                    sys.modules.pop("fastapi", None)
+                else:
+                    sys.modules["fastapi"] = old_fastapi
+
+            now = datetime.now(timezone.utc)
+            def event(event_type, ago=0, **fields):
+                return {"type": event_type, "ts": (now - timedelta(days=ago)).isoformat(), **fields}
+
+            entries = [
+                event("request", model="model-a", ai_units=0.1, prompt_tokens=100, completion_tokens=20,
+                      cached_tokens=50, duration_ms=100, content_filter=False),
+                event("request", model="model-b", ai_units=0.6, prompt_tokens=300, completion_tokens=60,
+                      cached_tokens=150, duration_ms=200, content_filter=True),
+                event("request", ago=5, model="model-a", ai_units=0.4, prompt_tokens=200, completion_tokens=30,
+                      cached_tokens=100, duration_ms=400, content_filter=False),
+                event("request", ago=8, model="old-model", ai_units=0.7, prompt_tokens=500, completion_tokens=50,
+                      cached_tokens=0, duration_ms=900, content_filter=False),
+                event("error", model="model-a", status=400, code="context_length_exceeded", message="context too long"),
+                event("session_break", reason="history diverged"),
+                event("compaction", kind="turn"),
+            ]
+            self.usage_file.write_text(
+                "\n".join(json.dumps(item) for item in entries) + '\n{"broken":\n{"type":"request"',
+                encoding="utf-8",
+            )
+            self.api._EVENTS_CACHE = None
+
+    def test_summary_aggregates_models_days_percentiles_and_ignores_bad_lines(self):
+            summary = self.api.build_summary("7d")
+            totals = summary["totals"]
+            self.assertEqual(totals["requests"], 3)
+            self.assertEqual(totals["errors"], 1)
+            self.assertAlmostEqual(totals["ai_units"], 1.1)
+            self.assertAlmostEqual(totals["usd"], 0.011)
+            self.assertEqual(totals["prompt_tokens"], 600)
+            self.assertEqual(totals["completion_tokens"], 110)
+            self.assertEqual(totals["cached_tokens"], 300)
+            self.assertAlmostEqual(totals["cache_hit_ratio"], 0.5)
+            self.assertEqual((totals["p50_ms"], totals["p95_ms"]), (200, 400))
+            self.assertEqual(totals["session_breaks"], 1)
+            self.assertEqual(totals["compactions"], 1)
+            self.assertEqual(totals["content_filters"], 1)
+            self.assertEqual(summary["by_model"][0]["model"], "model-b")
+            self.assertEqual(summary["by_model"][0]["requests"], 1)
+            self.assertEqual(len(summary["by_day"]), 7)
+            self.assertEqual(sum(day["requests"] for day in summary["by_day"]), 3)
+            self.assertEqual(sum(day["requests"] == 0 for day in summary["by_day"]), 5)
+            self.assertEqual(summary["break_reasons"], [{"reason": "history diverged", "count": 1}])
+            self.assertEqual(summary["errors"], [{"code": "context_length_exceeded", "count": 1}])
+
+    def test_summary_filters_today_and_all_ranges(self):
+            self.assertEqual(self.api.build_summary("today")["totals"]["requests"], 2)
+            self.assertEqual(self.api.build_summary("all")["totals"]["requests"], 4)
+
+    def test_dashboard_manifest_and_desktop_entry_exist(self):
+            import json
+
+            manifest = json.loads((ROOT / "dashboard" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest, {"name": "copilot-bridge", "api": "plugin_api.py"})
+            desktop = ROOT / "desktop" / "plugin.js"
+            self.assertTrue(desktop.is_file())
+            self.assertIn("id: 'copilot-bridge'", desktop.read_text(encoding="utf-8"))
 
 
 class Registration(Isolated):

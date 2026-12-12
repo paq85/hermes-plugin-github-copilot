@@ -12,6 +12,8 @@ that runs the GitHub Copilot OpenAI bridge,
 - `plugin.yaml`, `__init__.py` — plugin manifest and provider registration.
 - `bridge_process.py` — downloads the pinned bridge release, installs it, starts/stops it. Must stay
   free of Hermes imports so it can be tested alone.
+- `dashboard/` — plugin API routes for the usage dashboard.
+- `desktop/` — the Hermes Desktop usage dashboard page.
 - `test_plugin.py` — tests (see below).
 - `skills/copilot-bridge-uninstall/` — agent skill (SKILL.md + script) that fully removes the plugin
   (and the legacy `copilot-proxy` plugin) from every Hermes profile. Update it when the plugin gains

@@ -27,7 +27,7 @@ import urllib.request
 from pathlib import Path
 
 BRIDGE_REPO = "paq85/github-copilot-openai-bridge"
-BRIDGE_VERSION = "1.6.0"  # a release tag (v1.6.0) of BRIDGE_REPO; bump together with plugin.yaml
+BRIDGE_VERSION = "1.7.0"  # a release tag (v1.7.0) of BRIDGE_REPO; bump together with plugin.yaml
 BRIDGE_FILES = ("server.mjs", "package.json", "package-lock.json")
 DEFAULT_PORT = 8788  # not the bridge's own 8787, so a bridge started by hand is never mistaken for ours
 
@@ -73,7 +73,7 @@ def _probe() -> str:
 
 
 def running_version() -> str | None:
-    """Version the bridge on our port reports; None when none runs or it is older than 1.6.0."""
+    """Version the bridge on our port reports; None when none runs or it is older than 1.7.0."""
     try:
         with _request("/sessions") as r:
             version = json.load(r).get("bridge_version")
@@ -113,6 +113,12 @@ def log_path() -> Path:
     return d / "copilot-bridge.log"
 
 
+def usage_path() -> Path:
+    """Location of the bridge's metadata-only usage JSONL file."""
+    override = os.environ.get("COPILOT_BRIDGE_USAGE_FILE")
+    return Path(override) if override else log_path().with_name("copilot-bridge-usage.jsonl")
+
+
 def _log(msg: str) -> None:
     try:
         with open(log_path(), "a", encoding="utf-8") as f:
@@ -148,6 +154,8 @@ def _which(name: str) -> str | None:
 def _child_env(**extra: str) -> dict:
     env = {**os.environ, **extra}
     env["PATH"] = _clean_path(env.get("PATH", ""))
+    if not env.get("COPILOT_BRIDGE_USAGE_FILE"):
+        env["COPILOT_BRIDGE_USAGE_FILE"] = str(usage_path())
     # Set inside a Copilot CLI shell (e.g. Hermes started by a Copilot agent). It points the bridge's
     # SDK at that CLI instead of its bundled runtime, and their protocol versions can differ.
     env.pop("COPILOT_CLI_PATH", None)

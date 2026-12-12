@@ -22,7 +22,8 @@ same kinds of leftovers under its own names.
 5. `provider: copilot-bridge` / `copilot-proxy` in config.yaml (only warned about: the user must pick another model).
 6. Running bridge: a `node` process running `server.mjs` from the runtime dir (default port 8788,
    legacy 8787; idle-exits by itself).
-7. `logs\copilot-bridge.log` / `logs\copilot-proxy.log` per home, and the shared runtime dirs holding the
+7. `logs\copilot-bridge.log`, `logs\copilot-bridge-usage.jsonl` / `logs\copilot-proxy.log` per home,
+   the app-level `desktop-plugins\copilot-bridge\` copy, and the shared runtime dirs holding the
    downloaded bridge: `%LOCALAPPDATA%\hermes-plugin-github-copilot\` (legacy `%LOCALAPPDATA%\copilot-openai-proxy\`).
 8. The running Hermes process (desktop app + gateway) still has the provider registered -> must be
    restarted with `hermes gateway restart` (Hermes core only adds providers on rescan, never removes;

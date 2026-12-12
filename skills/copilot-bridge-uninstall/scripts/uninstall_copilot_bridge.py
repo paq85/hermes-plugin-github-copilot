@@ -6,7 +6,7 @@ from pathlib import Path
 # copilot-bridge = hermes-plugin-github-copilot; copilot-proxy = the plugin it replaced (copilot-openai-proxy).
 NAMES = ("copilot-bridge", "copilot-proxy")
 ENV_PREFIXES = ("COPILOT_BRIDGE_", "COPILOT_PROXY_")
-LOGS = ("copilot-bridge.log", "copilot-proxy.log")
+LOGS = ("copilot-bridge.log", "copilot-bridge-usage.jsonl", "copilot-proxy.log")
 found = []  # leftovers still present after run
 
 
@@ -146,6 +146,7 @@ def main():
 
     say("Bridge process:")
     stop_proxy(a.apply)
+    rmtree(root / "desktop-plugins" / "copilot-bridge", a.apply)
 
     for name, home in homes(root, a.only):
         say(f"Home '{name}': {home}")
