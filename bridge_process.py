@@ -27,9 +27,10 @@ import urllib.request
 from pathlib import Path
 
 BRIDGE_REPO = "paq85/github-copilot-openai-bridge"
-BRIDGE_VERSION = "1.7.0"  # a release tag (v1.7.0) of BRIDGE_REPO; bump together with plugin.yaml
+BRIDGE_VERSION = "1.7.0"  # a release tag of BRIDGE_REPO; changing it also bumps plugin.yaml (not vice versa)
 BRIDGE_FILES = ("server.mjs", "package.json", "package-lock.json")
 DEFAULT_PORT = 8788  # not the bridge's own 8787, so a bridge started by hand is never mistaken for ours
+USAGE_FILENAME = "copilot-bridge-usage.jsonl"
 
 ROOT = Path(__file__).resolve().parent
 _lock = threading.Lock()  # one start at a time in this process
@@ -113,10 +114,43 @@ def log_path() -> Path:
     return d / "copilot-bridge.log"
 
 
-def usage_path() -> Path:
-    """Location of the bridge's metadata-only usage JSONL file."""
-    override = os.environ.get("COPILOT_BRIDGE_USAGE_FILE")
-    return Path(override) if override else log_path().with_name("copilot-bridge-usage.jsonl")
+def _usage_home(env) -> Path:
+    # Mirror Hermes' native data locations when HERMES_HOME isn't set. The install
+    # location (including WindowsApps) is not a data directory.
+    raw_home = env.get("HERMES_HOME", "").strip()
+    if raw_home:
+        return Path(os.path.expandvars(raw_home)).expanduser().absolute()
+    suffix = env.get("HERMES_DATA_DIR_SUFFIX", "")
+    if sys.platform == "win32":
+        local = env.get("LOCALAPPDATA", "").strip()
+        base = Path(local) if local else Path.home() / "AppData" / "Local"
+        return (base / ("hermes" + suffix)).absolute()
+    return Path.home() / (".hermes" + suffix)
+
+
+def _usage_root(home: Path) -> Path:
+    # Keep the lexical profile layout, including symlinked profile directories.
+    return home.parent.parent if home.parent.name == "profiles" else home
+
+
+def usage_path(env=None) -> Path:
+    """One absolute write path for the bridge shared by CLI, Desktop and profiles."""
+    if env is None:
+        env = os.environ
+    root = _usage_root(_usage_home(env))
+    override = env.get("COPILOT_BRIDGE_USAGE_FILE")
+    if override:
+        return root / Path(os.path.expandvars(override)).expanduser()
+    return root / "logs" / USAGE_FILENAME
+
+
+def usage_read_paths() -> tuple[Path, ...]:
+    primary = usage_path()
+    if not os.environ.get("COPILOT_BRIDGE_USAGE_FILE"):
+        legacy = _usage_home(os.environ) / "logs" / USAGE_FILENAME
+        if legacy != primary:
+            return primary, legacy
+    return (primary,)
 
 
 def _log(msg: str) -> None:
@@ -154,8 +188,7 @@ def _which(name: str) -> str | None:
 def _child_env(**extra: str) -> dict:
     env = {**os.environ, **extra}
     env["PATH"] = _clean_path(env.get("PATH", ""))
-    if not env.get("COPILOT_BRIDGE_USAGE_FILE"):
-        env["COPILOT_BRIDGE_USAGE_FILE"] = str(usage_path())
+    env["COPILOT_BRIDGE_USAGE_FILE"] = str(usage_path(env))
     # Set inside a Copilot CLI shell (e.g. Hermes started by a Copilot agent). It points the bridge's
     # SDK at that CLI instead of its bundled runtime, and their protocol versions can differ.
     env.pop("COPILOT_CLI_PATH", None)

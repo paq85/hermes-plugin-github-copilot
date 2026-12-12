@@ -5,8 +5,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
-import os
 import re
+import stat
 import urllib.request
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
@@ -45,30 +45,43 @@ def _event_time(event: dict) -> datetime | None:
     return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
 
 
+def _usage_files():
+    """Stat the available JSONL files, counting linked copies only once."""
+    seen = set()
+    for path in _bridge_process().usage_read_paths():
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        identity = (info.st_dev, info.st_ino) if info.st_ino else path
+        if stat.S_ISREG(info.st_mode) and identity not in seen:
+            seen.add(identity)
+            yield path, info
+
+
 def _usage_events() -> list[dict]:
     global _EVENTS_CACHE
-    path = _bridge_process().usage_path()
-    try:
-        stat = path.stat()
-        key = (str(path), stat.st_mtime_ns, stat.st_size)
-    except OSError:
-        key = (str(path), None, None)
+    files = list(_usage_files())
+    key = tuple((path, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size) for path, info in files)
     if _EVENTS_CACHE is not None and _EVENTS_CACHE[0] == key:
         return _EVENTS_CACHE[1]
 
     events = []
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as stream:
-            for line in stream:
-                try:
-                    event = json.loads(line)
-                except (json.JSONDecodeError, TypeError):
-                    continue
-                if isinstance(event, dict) and isinstance(event.get("type"), str):
-                    events.append(event)
-    except OSError:
-        pass
-    _EVENTS_CACHE = (key, events)
+    complete = True
+    for path, _ in files:
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as stream:
+                for line in stream:
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(event, dict) and isinstance(event.get("type"), str):
+                        events.append(event)
+        except OSError:
+            complete = False
+    if complete:
+        _EVENTS_CACHE = (key, events)
     return events
 
 
@@ -218,37 +231,19 @@ def _plugin_version() -> str | None:
     return match.group(1) if match else None
 
 
-def _status_usage_path() -> Path:
-    override = os.environ.get("COPILOT_BRIDGE_USAGE_FILE")
-    if override:
-        return Path(override)
-    try:
-        return _bridge_process().usage_path()
-    except Exception:
-        home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
-        return home / "logs" / "copilot-bridge-usage.jsonl"
-
-
 @router.get("/status")
 async def status():
-    try:
-        path = _status_usage_path()
-    except Exception:
-        path = Path("copilot-bridge-usage.jsonl")
-    try:
-        size = path.stat().st_size
-        exists = True
-    except Exception:
-        size = 0
-        exists = False
+    path = _bridge_process().usage_path()
+    files = list(_usage_files())
     result = {
         "running": False,
         "bridge_version": None,
         "plugin_version": _plugin_version(),
         "sessions": [],
         "usage_file": str(path),
-        "usage_file_exists": exists,
-        "usage_file_bytes": size,
+        "usage_file_exists": bool(files),
+        "usage_file_bytes": sum(info.st_size for _, info in files),
+        "usage_files": [str(file) for file, _ in files],
     }
     try:
         bridge = _bridge_process()

@@ -270,14 +270,46 @@ class SpawnEnvironment(unittest.TestCase):
         self.assertNotIn("COPILOT_CLI_PATH", env)
         self.assertEqual(env["PORT"], "1")
 
-    def test_child_env_sets_usage_file_and_allows_override(self):
+    def test_root_and_named_profile_pass_same_absolute_usage_file_to_bridge(self):
         bp = load("bp_usage_env")
-        with mock.patch.dict(os.environ):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ):
+            root = Path(tmp) / "Custom Hermes Home"
             os.environ.pop("COPILOT_BRIDGE_USAGE_FILE", None)
-            env = bp._child_env()
-            self.assertEqual(env["COPILOT_BRIDGE_USAGE_FILE"], str(bp.log_path().with_name("copilot-bridge-usage.jsonl")))
-            os.environ["COPILOT_BRIDGE_USAGE_FILE"] = "custom-usage.jsonl"
-            self.assertEqual(bp._child_env()["COPILOT_BRIDGE_USAGE_FILE"], "custom-usage.jsonl")
+            for home in (root, root / "profiles" / "work"):
+                with self.subTest(home=home):
+                    os.environ["HERMES_HOME"] = str(home)
+                    expected = root / "logs" / "copilot-bridge-usage.jsonl"
+                    self.assertEqual(Path(bp._child_env()["COPILOT_BRIDGE_USAGE_FILE"]), expected)
+
+    def test_child_and_reader_agree_on_usage_override(self):
+        bp = load("bp_usage_override")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ):
+            root = Path(tmp) / "Custom Hermes Home"
+            os.environ["HERMES_HOME"] = str(root / "profiles" / "work")
+            for override, expected in (
+                (str(root / "explicit.jsonl"), root / "explicit.jsonl"),
+                ("logs/custom usage.jsonl", root / "logs" / "custom usage.jsonl"),
+            ):
+                with self.subTest(override=override):
+                    os.environ["COPILOT_BRIDGE_USAGE_FILE"] = override
+                    self.assertEqual(bp.usage_path(), expected)
+                    self.assertEqual(bp._child_env()["COPILOT_BRIDGE_USAGE_FILE"], str(expected))
+
+    def test_native_data_roots_without_home_override(self):
+        bp = load("bp_native_usage")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ):
+            home = Path(tmp) / "User Home"
+            local = home / "AppData" / "Local"
+            os.environ.pop("HERMES_HOME", None)
+            os.environ.pop("COPILOT_BRIDGE_USAGE_FILE", None)
+            os.environ["LOCALAPPDATA"] = str(local)
+            os.environ["HERMES_DATA_DIR_SUFFIX"] = "-preview"
+            for platform, expected in (("win32", local / "hermes-preview"),
+                                       ("linux", home / ".hermes-preview"),
+                                       ("darwin", home / ".hermes-preview")):
+                with self.subTest(platform=platform), mock.patch.object(sys, "platform", platform), \
+                        mock.patch.object(Path, "home", return_value=home):
+                    self.assertEqual(bp.usage_path(), expected / "logs" / "copilot-bridge-usage.jsonl")
 
     def test_clean_path_keeps_unrelated_dirs(self):
         bp = load("bp_clean")
@@ -384,6 +416,28 @@ class UsageDashboard(unittest.TestCase):
 
     def test_summary_filters_today_and_all_ranges(self):
             self.assertEqual(self.api.build_summary("today")["totals"]["requests"], 2)
+            self.assertEqual(self.api.build_summary("all")["totals"]["requests"], 4)
+
+    def test_profile_dashboard_reads_shared_log_and_its_legacy_history(self):
+            import asyncio
+            root = self.tmp / "home"
+            profile = root / "profiles" / "work"
+            os.environ["HERMES_HOME"] = str(profile)
+            del os.environ["COPILOT_BRIDGE_USAGE_FILE"]
+            shared = root / "logs" / self.usage_file.name
+            legacy = profile / "logs" / self.usage_file.name
+            legacy.parent.mkdir(parents=True)
+            shutil.copyfile(self.usage_file, legacy)
+            self.assertEqual(self.api.build_summary("all")["totals"]["requests"], 4)
+            shared.parent.mkdir()
+            shutil.copyfile(self.usage_file, shared)
+            with mock.patch.object(self.api.urllib.request, "urlopen", side_effect=OSError):
+                status = asyncio.run(self.api.status())
+            self.assertEqual(Path(status["usage_file"]), shared)
+            self.assertTrue(status["usage_file_exists"])
+            self.assertEqual(status["usage_file_bytes"], shared.stat().st_size + legacy.stat().st_size)
+            self.assertEqual(self.api.build_summary("all")["totals"]["requests"], 8)
+            os.environ["COPILOT_BRIDGE_USAGE_FILE"] = str(self.usage_file)
             self.assertEqual(self.api.build_summary("all")["totals"]["requests"], 4)
 
     def test_dashboard_manifest_and_desktop_entry_exist(self):

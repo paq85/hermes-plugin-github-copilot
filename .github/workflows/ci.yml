@@ -5,7 +5,11 @@ on:
 jobs:
   check:
     # Tests that start the bridge need a signed-in Copilot account, so CI runs the rest.
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     env:
       CI: "1"
     steps:
@@ -15,7 +19,10 @@ jobs:
           python-version: "3.12"
       - run: python -m py_compile __init__.py bridge_process.py skills/copilot-bridge-uninstall/scripts/uninstall_copilot_bridge.py
       - run: python -m unittest test_plugin -v
+      - name: Check desktop plugin syntax
+        run: node --check desktop/plugin.js
       - name: Pinned bridge release exists
+        if: runner.os == 'Linux'
         run: |
           url=$(python -c "import importlib.util as u; s=u.spec_from_file_location('b','bridge_process.py'); m=u.module_from_spec(s); s.loader.exec_module(m); print(m.bridge_url())")
           curl -fsSIL "$url" > /dev/null && echo "ok: $url"

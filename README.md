@@ -81,7 +81,7 @@ model:
 | `COPILOT_BRIDGE_STOP_ON_EXIT` | unset | Stop the bridge when the Hermes process that started it exits |
 | `COPILOT_BRIDGE_RUNTIME_DIR` | per-user cache | Where downloaded bridge versions are installed |
 | `COPILOT_BRIDGE_SOURCE` | unset | Development: install from a local bridge checkout instead of downloading the pinned release |
-| `COPILOT_BRIDGE_USAGE_FILE` | plugin sets `$HERMES_HOME/logs/copilot-bridge-usage.jsonl` | Usage dashboard JSONL file; can be overridden before the bridge starts |
+| `COPILOT_BRIDGE_USAGE_FILE` | `logs/copilot-bridge-usage.jsonl` under the shared Hermes data root | Override for both bridge and dashboard. Relative paths are based on that root; prefer absolute paths for self-managed bridges. |
 
 What the bridge offers (model catalog, context sizes, Fusion, reasoning, vision, session
 continuation, cost reporting) is documented in the
@@ -139,10 +139,21 @@ no prices. The picker fills prices in the background: open it twice, or press Re
 
 ## Usage dashboard
 
-The bridge appends request metadata to
-`$HERMES_HOME/logs/copilot-bridge-usage.jsonl` (override the path with
-`COPILOT_BRIDGE_USAGE_FILE`). It never stores prompts, responses or tool contents. The dashboard
-shows costs, token/cache usage, latency, errors, session continuity and active bridge sessions.
+The plugin-managed bridge appends request metadata to `logs/copilot-bridge-usage.jsonl`
+under the shared Hermes data root. A named profile (`<root>/profiles/<name>`) uses the same
+file as the root, whether Hermes Desktop was installed by script or from the Microsoft Store.
+Without `HERMES_HOME`, the native defaults are `%LOCALAPPDATA%/hermes` on Windows and
+`~/.hermes` on macOS and Linux (including any `HERMES_DATA_DIR_SUFFIX`).
+
+The dashboard shows shared bridge totals, plus any legacy usage log in the active profile.
+No log files are moved or rewritten. A bridge already running at upgrade time keeps writing to
+its original file until it exits; the next launch uses the shared path. Set
+`COPILOT_BRIDGE_USAGE_FILE` in both environments if you manage the bridge yourself and want
+the dashboard to read its file. For separate Hermes roots running concurrently, use distinct
+bridge ports to avoid reusing one root's bridge from another root.
+
+The usage logs never store prompts, responses or tool contents. The dashboard shows costs,
+token/cache usage, latency, errors, session continuity and active bridge sessions.
 Open **Copilot** from the Hermes Desktop sidebar or the command palette. If the desktop half is
 not enabled yet, enable **Copilot Bridge** in **Capabilities > Plugins**. Data starts after bridge
 v1.7.0 is running and a request is made.

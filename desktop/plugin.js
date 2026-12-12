@@ -208,7 +208,7 @@ function DashboardPage({ ctx }) {
       className: 'h-full overflow-auto p-4 text-sm text-(--ui-text-primary)',
       children: [
         jsxs('header', {
-          className: 'mb-4 flex flex-wrap items-center justify-between gap-3',
+          className: 'mb-4 flex flex-col items-start gap-3',
           children: [
             jsx('h1', { className: 'text-lg font-semibold', children: 'Copilot usage' }),
             jsxs('div', {
@@ -236,7 +236,7 @@ function DashboardPage({ ctx }) {
     className: 'h-full overflow-auto p-4 text-sm text-(--ui-text-primary)',
     children: [
       jsxs('header', {
-        className: 'mb-4 flex flex-wrap items-center justify-between gap-3',
+        className: 'mb-4 flex flex-col items-start gap-3',
         children: [
           jsx('h1', { className: 'text-lg font-semibold', children: 'Copilot usage' }),
           jsxs('div', {
@@ -379,7 +379,7 @@ function HealthStrip({ status }) {
         children: status?.running ? 'Bridge running' : 'Bridge offline'
       }),
       jsx('span', { className: 'text-(--ui-text-secondary)', children: `Bridge ${status?.bridge_version ?? '—'} · plugin ${status?.plugin_version ?? '—'}` }),
-      jsx('span', { className: 'text-(--ui-text-tertiary)', children: `${number(status?.usage_file_bytes)} bytes · ${status?.usage_file ?? 'usage file unavailable'}` })
+      jsx('span', { className: 'break-all text-(--ui-text-tertiary)', children: `${number(status?.usage_file_bytes)} bytes · ${status?.usage_files?.length ? status.usage_files.join(' + ') : status?.usage_file ?? 'usage file unavailable'}` })
     ]
   })
 }
