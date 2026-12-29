@@ -1,5 +1,5 @@
 name: copilot-bridge
 kind: model-provider
-version: 2.1.0
+version: 2.2.0
 description: GitHub Copilot as a Hermes provider via the GitHub Copilot OpenAI bridge, downloaded and run by the plugin (needs Node.js 20.19+ (20.x) or 22.12+ and a signed-in Copilot CLI)
 author: paq85

@@ -6,6 +6,11 @@ Hermes use your GitHub Copilot subscription. It runs the
 the plugin downloads a pinned bridge release, installs it and starts it in the background, so there
 is nothing to clone, build or run by hand.
 
+The repository also includes an optional [native image-generation companion](image-gen-companion/).
+It requires an image-capable upstream bridge release; the bridge pinned here does not yet support it.
+Each profile must explicitly approve its image endpoint; cloning or importing the profile does not copy approval.
+The companion cannot verify which profile or Copilot account owns the listener. Chat setup is unchanged.
+
 ## Requirements
 
 - Node.js 20.19+ on the 20.x line, or Node.js 22.12+ (Node.js 21 is not supported; tested on 24 and 26)
@@ -56,8 +61,8 @@ model:
   Linux (x64 and arm64); the launcher also still recognizes older `@github/copilot-sdk` builds.
 - **Start on demand.** When you use the provider, the plugin starts the bridge on `127.0.0.1:8788`
   and points Hermes at it. One bridge serves every Hermes process on that port and exits by
-  itself after `COPILOT_BRIDGE_IDLE_MINUTES` without requests. The bridge requires the plugin's
-  key, so a different server on the port is reported instead of used.
+  itself after `COPILOT_BRIDGE_IDLE_MINUTES` without requests. Chat checks whether the listener
+  accepts the configured bearer; this check does not establish process, profile or account ownership.
 - **Hermes owns context compaction.** Bridge v1.5.0 and later turn off Copilot's own session compaction, so
   Hermes alone decides when and how to compact (its `compression` settings). If a prompt no
   longer fits (for example Fusion routed a turn to a model with a smaller window), the bridge
@@ -196,7 +201,9 @@ COPILOT_BRIDGE_SOURCE=../github-copilot-openai-bridge python -m unittest test_pl
 
 The tests that start the bridge need Node.js, a signed-in Copilot CLI and access to GitHub (they
 download the pinned release); with `COPILOT_BRIDGE_SOURCE` set, one of them installs from that
-local bridge checkout instead. `AGENTS.md` has the versioning and release rules.
+local bridge checkout instead. The [companion tests](image-gen-companion/#offline-integration-tests)
+exercise Hermes' native `image_generate` against an authenticated loopback fixture without Copilot
+credentials. `AGENTS.md` has the versioning and release rules.
 
 ## Files
 
@@ -204,6 +211,7 @@ local bridge checkout instead. `AGENTS.md` has the versioning and release rules.
 - `bridge_process.py` — downloads, installs, starts and stops the bridge (no Hermes imports)
 - `dashboard/` — usage dashboard backend API
 - `desktop/` — Hermes Desktop usage dashboard
+- `image-gen-companion/` — optional native image-generation backend and its offline tests
 - `test_plugin.py` — tests
 - `skills/copilot-bridge-uninstall/` — agent skill that removes the plugin from every profile
 - `AGENTS.md` — guidance for coding agents

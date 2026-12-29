@@ -40,3 +40,41 @@ jobs:
           node --input-type=module -e 'import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
           const client = new CopilotClient({ mode: "coding-agent", github: { useLoggedInUser: false }, runtime: RuntimeConnection.forSpawnedStdio() });
           try { await client.start(); await client.ping(); console.log("runtime ok"); } finally { await client.stop(); }'
+
+  image-companion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: model-plugin
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          # Hermes runtime revision with the native provider and gateway attachment APIs under test.
+          ref: a428f5344f777ccafe389c79d5b09384abef1437
+          path: hermes-agent
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+      - name: Install locked Hermes runtime dependencies
+        working-directory: hermes-agent
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/hermes-image-venv
+        run: uv sync --frozen --no-install-project --no-default-groups --python "$(command -v python)"
+      - name: Test native image_generate with the loopback fixture
+        working-directory: model-plugin/image-gen-companion
+        env:
+          PYTHONPATH: ${{ github.workspace }}/hermes-agent
+          COPILOT_MODEL_PLUGIN_SOURCE: ${{ github.workspace }}/model-plugin
+          HERMES_DISABLE_LAZY_INSTALLS: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+          HERMES_TEST_PYTHON: ${{ runner.temp }}/hermes-image-venv/bin/python
+        run: '"$HERMES_TEST_PYTHON" -m unittest discover -s tests -v'

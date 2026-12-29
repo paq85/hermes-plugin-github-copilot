@@ -86,6 +86,17 @@ class CopilotBridgeProfile(ProviderProfile):
         _bp.ensure_running()
         return None  # use the standard OpenAI client against the bridge
 
+    def ensure_image_bridge(self, endpoint: str, *, api_key: str) -> None:
+        """Prepare the registered loopback endpoint for the image companion."""
+        from hermes_constants import get_process_hermes_home, get_routing_process_hermes_home, hermes_home_key
+
+        if not (hermes_home_key() == hermes_home_key(get_process_hermes_home())
+                == hermes_home_key(get_routing_process_hermes_home())):
+            raise ValueError("image bootstrap requires this profile's own Hermes process")
+        if endpoint != _IMAGE_ENDPOINT.rstrip("/"):
+            raise ValueError("image endpoint differs from the registered bridge endpoint")
+        _bp.ensure_image_bridge(endpoint, api_key=api_key, managed_port=_IMAGE_MANAGED_PORT)
+
     def fetch_models(self, *, api_key=None, base_url=None, timeout=8.0):
         try:
             _bp.ensure_running()
@@ -132,13 +143,14 @@ class CopilotBridgeProfile(ProviderProfile):
         return None
 
 
+_IMAGE_ENDPOINT, _IMAGE_MANAGED_PORT = _bp.configured_endpoint()
 register_provider(
     CopilotBridgeProfile(
         name="copilot-bridge",
         display_name="GitHub Copilot (bridge)",
         description="GitHub Copilot via the local GitHub Copilot OpenAI bridge: session continuation, prompt cache, Fusion, reasoning",
         env_vars=("COPILOT_BRIDGE_API_KEY", "COPILOT_BRIDGE_BASE_URL"),
-        base_url=_bp.base_url(),
+        base_url=_IMAGE_ENDPOINT,
         auth_type="api_key",
         default_aux_model="claude-haiku-5.5",
         fallback_models=FALLBACK_MODELS,

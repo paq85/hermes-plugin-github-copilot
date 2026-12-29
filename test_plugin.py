@@ -116,6 +116,35 @@ class Bridge(Isolated):
             socket.create_connection((lan, port), timeout=2).close()
 
 
+class ImageBootstrap(unittest.TestCase):
+    def test_managed_start_reuses_launcher_with_registered_port_and_supplied_key(self):
+        bp = load("bp_image")
+        runtime = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with mock.patch.dict(os.environ, {
+            "COPILOT_BRIDGE_BASE_URL": "https://unused.invalid/v1",
+            "COPILOT_BRIDGE_PORT": "19999",
+            "COPILOT_BRIDGE_API_KEY": "unused-fixture-key",
+        }, clear=True), mock.patch.object(bp, "_probe_image", side_effect=["down", "down", "ok"]) as probe, \
+                mock.patch.object(bp, "_which", return_value="node"), \
+                mock.patch.object(bp, "runtime_dir", return_value=runtime), \
+                mock.patch.object(bp, "log_path", return_value=runtime / "bridge.log"), \
+                mock.patch.object(bp.subprocess, "Popen") as launch:
+            self.addCleanup(lambda: bp._log_handle and bp._log_handle.close())
+            endpoint = "http://127.0.0.1:19876/v1"
+            bp.ensure_image_bridge(endpoint, api_key="fixture-key", managed_port=19876)
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.kwargs["env"]["PORT"], "19876")
+            self.assertEqual(launch.call_args.kwargs["env"]["BRIDGE_API_KEY"], "fixture-key")
+            self.assertEqual(probe.call_args_list, [mock.call(endpoint, "fixture-key")] * 3)
+
+    def test_managed_start_rejects_an_endpoint_other_than_its_bind_address(self):
+        bp = load("bp_image")
+        with mock.patch.object(bp, "_probe_image") as probe:
+            with self.assertRaises(ValueError):
+                bp.ensure_image_bridge("http://127.0.0.1:19877/v1", api_key="fixture-key", managed_port=19876)
+            probe.assert_not_called()
+
+
 class Process(Isolated):
     def test_recognizes_microsoft_sdk_install(self):
         bp = load("bp_microsoft_sdk")

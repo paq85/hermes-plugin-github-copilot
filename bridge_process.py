@@ -23,6 +23,7 @@ import threading
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -45,6 +46,15 @@ def port() -> int:
 
 def base_url() -> str:
     return os.environ.get("COPILOT_BRIDGE_BASE_URL") or f"http://127.0.0.1:{port()}/v1"
+
+
+def configured_endpoint() -> tuple[str, int | None]:
+    """Snapshot the registered URL and the port to launch, if plugin-managed."""
+    external = os.environ.get("COPILOT_BRIDGE_BASE_URL")
+    if external:
+        return external, None
+    bind_port = port()
+    return f"http://127.0.0.1:{bind_port}/v1", bind_port
 
 
 def api_key() -> str:
@@ -375,29 +385,73 @@ def _idle_exit_ms() -> str:
     return str(int(float(os.environ.get("COPILOT_BRIDGE_IDLE_MINUTES", "30")) * 60_000))
 
 
-def _foreign_error() -> RuntimeError:
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _probe_image(endpoint: str, key: str) -> str:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    req = urllib.request.Request(endpoint + "/sessions", headers={"Authorization": f"Bearer {key}"})
+    try:
+        with opener.open(req, timeout=2.0) as response:
+            return "ok" if response.status == 200 else "foreign"
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return "foreign"
+    except (OSError, ValueError):
+        return "down"
+
+
+def _foreign_error(bind_port: int) -> RuntimeError:
     return RuntimeError(
-        f"port {port()} is used by another server that doesn't accept this plugin's key; "
+        f"port {bind_port} is used by another server that doesn't accept this plugin's key; "
         "set COPILOT_BRIDGE_PORT to a free port")
+
+
+def ensure_image_bridge(endpoint: str, *, api_key: str, managed_port: int | None,
+                        wait: float = 40.0) -> None:
+    """Use only the supplied loopback endpoint and bearer, even if the environment changes."""
+    parsed = urllib.parse.urlsplit(endpoint)
+    host = {"127.0.0.1": "127.0.0.1", "::1": "[::1]"}.get(parsed.hostname)
+    endpoint_port = parsed.port
+    authority = f"{host}:{endpoint_port}" if endpoint_port is not None else host
+    if (parsed.scheme not in {"http", "https"} or host is None or endpoint_port == 0
+            or endpoint != f"{parsed.scheme}://{authority}/v1"):
+        raise ValueError("expected a direct loopback bridge URL ending in /v1")
+    if managed_port is not None and endpoint != f"http://127.0.0.1:{managed_port}/v1":
+        raise ValueError("managed port doesn't match the supplied bridge endpoint")
+    if not isinstance(api_key, str) or not api_key or not api_key.isascii() or any(
+            ord(char) < 33 or ord(char) == 127 for char in api_key):
+        raise ValueError("expected a usable bearer credential")
+
+    _ensure_running(wait, probe=lambda: _probe_image(endpoint, api_key), get_url=lambda: endpoint,
+                    is_managed=lambda: managed_port is not None, get_port=lambda: managed_port,
+                    get_key=lambda: api_key)
 
 
 def ensure_running(wait: float = 40.0) -> str:
     """Make sure the bridge answers on base_url(); install and start it if needed. Returns the base URL."""
+    return _ensure_running(wait, probe=_probe, get_url=base_url, is_managed=_managed,
+                           get_port=port, get_key=api_key)
+
+
+def _ensure_running(wait, *, probe, get_url, is_managed, get_port, get_key) -> str:
     global _proc, _log_handle
-    state = _probe()
+    state = probe()
     if state == "ok":
-        return base_url()
-    if not _managed():
-        raise RuntimeError(f"GitHub Copilot bridge at {base_url()} is not reachable with the configured key")
+        return get_url()
+    if not is_managed():
+        raise RuntimeError(f"GitHub Copilot bridge at {get_url()} is not reachable with the configured key")
     if state == "foreign":
-        raise _foreign_error()
+        raise _foreign_error(get_port())
     with _lock:
-        if _probe() != "ok" and (_proc is None or _proc.poll() is not None):
+        if probe() != "ok" and (_proc is None or _proc.poll() is not None):
             node = _which("node")
             if not node:
                 raise RuntimeError("Node.js not found; install Node.js 20.19+ (20.x) or 22.12+ to use the GitHub Copilot plugin")
             cwd = runtime_dir()
-            env = _child_env(PORT=str(port()), NO_COLOR="1", IDLE_EXIT_MS=_idle_exit_ms(), BRIDGE_API_KEY=api_key())
+            env = _child_env(PORT=str(get_port()), NO_COLOR="1", IDLE_EXIT_MS=_idle_exit_ms(), BRIDGE_API_KEY=get_key())
             _log_handle = open(log_path(), "ab")
             # server.mjs always binds 127.0.0.1 only; nothing in the environment can widen that.
             _proc = subprocess.Popen([node, "server.mjs"], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
@@ -406,12 +460,12 @@ def ensure_running(wait: float = 40.0) -> str:
                 atexit.register(stop)
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
-        state = _probe()
+        state = probe()
         if state == "ok":
-            return base_url()
+            return get_url()
         code = _proc.poll() if _proc is not None else None
         if code == 3 and state == "foreign":
-            raise _foreign_error()
+            raise _foreign_error(get_port())
         # Exit code 3 = port taken: a bridge started by another Hermes process won the race; wait for it.
         if code is not None and code != 3:
             raise RuntimeError(f"GitHub Copilot bridge exited with code {code}; see {log_path()}")

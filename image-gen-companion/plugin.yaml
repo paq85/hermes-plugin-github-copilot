@@ -1,0 +1,5 @@
+name: copilot-bridge-image
+version: 0.2.2
+description: Native GitHub Copilot text-to-image through the local Copilot bridge.
+# The dependency uses separate model-provider discovery, not this loader's dependency graph.
+kind: backend
